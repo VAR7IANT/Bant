@@ -232,6 +232,9 @@ def mutate(ctx: Context, user, *, public: str | None = None, fingerprint: str | 
         fp = key.fingerprint if key else fingerprint
         if key:
             ctx.state.update(lambda d: d.setdefault('ssh_keys', {}).update({user.pw_name: {'fingerprint': fp, 'created': ctx.clock()}}))
+        elif ctx.state.get('ssh_keys', user.pw_name, default={}).get('fingerprint') == fp:
+            # A removed latest-import marker must not force future logins to use a deleted key.
+            ctx.state.update(lambda d: d.setdefault('ssh_keys', {}).pop(user.pw_name, None))
         ctx.audit('ssh.key.import' if key else 'ssh.key.remove', user=user.pw_name, fingerprint=fp)
         return {'changed': True, 'user': user.pw_name, 'fingerprint': fp}
 

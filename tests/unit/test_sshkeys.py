@@ -190,3 +190,23 @@ def test_delete_retained_key_proven(host, ctx, keys, pub, monkeypatch):
     path.write_text(path.read_text() + 'restrict ' + pub + '\n')
     with pytest.raises(OperationFailed, match='last'):
         sshkeys.mutate(ctx, user, fingerprint=fp)
+
+
+def test_delete_keeps_verified_spare_and_clears_removed_key_marker(host, ctx, keys, pub, monkeypatch, tmp_path):
+    import subprocess
+
+    user, home = keys
+    retained = sshkeys.mutate(ctx, user, public=pub)['fingerprint']
+    other = tmp_path / 'delete-fixture'
+    subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-f', str(other), '-N', ''], check=True)
+    try:
+        removed = sshkeys.mutate(ctx, user, public=other.with_suffix('.pub').read_text().strip())['fingerprint']
+    finally:
+        other.unlink()
+    login(host, monkeypatch, retained)
+    assert sshkeys.mutate(ctx, user, fingerprint=removed)['changed']
+    assert [k['fingerprint'] for k in sshkeys.list_keys(ctx, user)] == [retained]
+    assert pub in (home / '.ssh/authorized_keys').read_text()
+    assert not ctx.state.get('ssh_keys', user.pw_name)
+    # The retained, proven key remains usable for future key-only transitions.
+    assert sshkeys.key_only(ctx, user)['pending']
