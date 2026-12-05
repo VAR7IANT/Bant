@@ -89,7 +89,7 @@ def terminal(argv, replies=(), timeout=90):
 @pytest.fixture
 def server():
     # sshd StrictModes rejects /tmp ancestors. Select a private directory below a secure home/workspace.
-    base = Path('/opt') if os.geteuid() == 0 else (Path('/workspace') if Path('/workspace').is_dir() else Path.home())
+    base = Path(pwd.getpwuid(0).pw_dir) if os.geteuid() == 0 else (Path('/workspace') if Path('/workspace').is_dir() else Path.home())
     with tempfile.TemporaryDirectory(prefix='bant-e2e-', dir=base) as directory:
         root = Path(directory)
         root.chmod(0o700)
