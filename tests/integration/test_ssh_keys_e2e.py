@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def keygen(path, algorithm='ed25519'):
     subprocess.run(['ssh-keygen', '-q', '-t', algorithm, '-N', '', '-f', str(path)], check=True)
+    path.chmod(0o600)
 
 
 def terminal(argv, replies=(), timeout=90):
