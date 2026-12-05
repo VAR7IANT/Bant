@@ -24,7 +24,7 @@ import pytest
 
 from bant.constants import Paths
 from bant.context import Context
-from bant.core import sshconf, sshkeys
+from bant.core import backups, sshconf, sshkeys
 
 pytestmark = [pytest.mark.integration, pytest.mark.skipif(not shutil.which('sshd'), reason='sshd required')]
 ROOT = Path(__file__).resolve().parents[2]
@@ -206,6 +206,7 @@ def test_generated_private_output_authenticates_real_sshd(server, algorithm, enc
         wrong_cmd = ssh_command(user, port, wrong)
         denied = subprocess.run(wrong_cmd[:-1] + ['true'], capture_output=True, timeout=15)
         assert denied.returncode != 0
+    assert backups.create(ctx, 'SSH key E2E')['files'] > 0
     for path in (ctx.paths.state_dir, ctx.paths.log_dir, ctx.paths.backup_dir):
         if path.exists():
             for f in path.rglob('*'):

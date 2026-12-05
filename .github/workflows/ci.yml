@@ -60,7 +60,12 @@ jobs:
           sudo mkdir -p /run/sshd
       - run: pip install -e ".[dev]"
       - name: Integration tests (sudo only so sshd can read its own throwaway host key)
-        run: sudo -E env "PATH=$PATH" python -m pytest tests/integration tests/system -q
+        run: |
+          set +e
+          sudo -E env "PATH=$PATH" python -m pytest tests/integration tests/system -q --tb=short --junitxml=/tmp/bant-results.xml
+          result=$?
+          python scripts/ci-test-report.py /tmp/bant-results.xml
+          exit "$result"
       - name: Installer smoke test (DESTDIR, no system changes)
         run: |
           DESTDIR="$RUNNER_TEMP/dest" bash install.sh --yes
@@ -93,4 +98,8 @@ jobs:
         run: |
           unset NO_COLOR
           /opt/bant-test-venv/bin/ruff check bant tests
-          /opt/bant-test-venv/bin/python -m pytest tests -q
+          set +e
+          /opt/bant-test-venv/bin/python -m pytest tests -q --tb=short --junitxml=/tmp/bant-results.xml
+          result=$?
+          /opt/bant-test-venv/bin/python scripts/ci-test-report.py /tmp/bant-results.xml
+          exit "$result"
