@@ -3,7 +3,11 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-for case in ET.parse(sys.argv[1]).iter('testcase'):
+root = ET.parse(sys.argv[1]).getroot()
+suites = list(root.iter('testsuite'))
+counts = {name: sum(int(s.get(name, 0)) for s in suites) for name in ('tests', 'failures', 'errors', 'skipped')}
+print('::notice title=Pytest counts::' + ', '.join(f'{k}={v}' for k, v in counts.items()))
+for case in root.iter('testcase'):
     for failure in list(case.findall('failure')) + list(case.findall('error')):
         text = failure.text or failure.get('message', '')
         # Never publish private-key material, even if a future test accidentally includes it.
