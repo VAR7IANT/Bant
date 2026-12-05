@@ -94,3 +94,44 @@ invariants it enforces, how they are tested, and what it deliberately does not d
 ## Reporting vulnerabilities
 
 Open a private security advisory at https://github.com/VAR7IANT/Bant/security/advisories/new.
+
+
+## SSH key management
+
+The 0.2.0 candidate generates Ed25519/RSA 4096 using system OpenSSH randomness. It installs only the public key;
+existing lines, including comments, unknown lines and authorized-key options, are preserved. Duplicate detection
+uses the decoded key fingerprint, not the comment. Public material is validated with `ssh-keygen` before writes.
+
+Private files use 0600 in a 0700, randomly named `/dev/shm` tmpfs directory. There is deliberately no persistent
+disk fallback. The process disables core dumps before generating private material, and cleans temporary files on
+normal completion, exceptions, Ctrl+C, SIGHUP and SIGTERM. SIGKILL, machine failure or compromised root can still
+prevent cleanup or inspect memory. tmpfs can be swapped; deletion does not guarantee physical media erasure.
+Use encrypted swap/no swap and avoid terminal recording/session logging. Public-key installation is additive;
+if display fails after installation, an unusable public key may remain and can be removed after verifying a spare.
+
+The private string exists briefly in process memory and goes directly to the interactive terminal stream, never
+through Rich formatting, JSON or generic command results. Audit events contain usernames/fingerprints only.
+Bant never uploads keys. A terminal recorder, root, ptrace, a compromised Python runtime or client remains outside
+this protection boundary. Passphrases are read by ssh-keygen from the controlling terminal; there is no password
+argument, environment variable or configuration option. Encrypted-mode generation refuses an empty passphrase.
+
+Account paths/UID/GID come from passwd. Directory-descriptor traversal with O_NOFOLLOW rejects symlinks and
+unsafe ownership; hard-linked and nonregular authorized files are refused. Atomic rename, fsync, Bant's global
+lock, directory flock and a pre-replace content comparison protect cooperating writers and detect concurrent edits.
+External editors must coordinate; arbitrary uncooperative writes after the final comparison cannot be made atomic
+with a rename by another process. Administrators should avoid simultaneous manual edits. The final delete check
+re-reads the selected file and requires a proven retained key in that file. `.ssh` is 0700 and files are 0600 with
+the target UID/GID. Root-owned external key stores are deliberately not rewritten automatically.
+
+The new key-only workflow additionally binds the transaction to the target user and key fingerprint. Evidence is
+read from the system journal starting at the live sshd process start time and correlated with kernel socket and
+process ancestry; a missing journal/fingerprint refuses the operation. It does not trust SSH_CONNECTION, client
+environment variables or a typed assertion that login worked. A newly installed key must have a new session after
+installation, followed by another new session after the authentication change. Existing older commands retain their
+original confirmation rules. Authentication Match overrides are rejected by the new command rather than silently
+leaving passwords enabled for some clients. Include and actual effective settings must pass native sshd -t/-T.
+
+No generation/import operation disables passwords. The key-only change reuses the existing persistent transaction
+backup/timer/rollback path and never changes firewall rules, Fail2ban, Docker or other services. New external-VPS
+acceptance of this workflow, including actual persistent systemd timer expiry across disconnect/reboot, is still
+required; local loopback authentication and fake-host rollback tests are not proof of that acceptance.

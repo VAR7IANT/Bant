@@ -201,6 +201,11 @@ def verify_new_session(ctx: Context, tx: Transaction) -> tuple[bool, str, netinf
     if req.get("method") == "publickey":
         keyed = {(s.pid) for s in ssh.live_pubkey_sessions(ctx, since=tx.created - 2)}
         cands = [s for s in cands if s.pid in keyed]
+    if req.get('fingerprint'):
+        from bant.core.sshkeys import session_key
+
+        cands = [s for s in cands if s.user == req.get('user') and s.started > tx.created
+                 and session_key(ctx, s) == req['fingerprint']]
     if cands:
         s = cands[0]
         return True, f"verified: {s.user} from {s.remote_ip} via port {s.local_port}", s
@@ -278,6 +283,11 @@ def verify_current_session(ctx: Context, tx: Transaction) -> tuple[bool, str, ne
         return False, f"This session comes from the server itself ({sess.remote_ip}); log in from your own computer.", None
     if req.get("method") == "publickey" and sess.pid not in {s.pid for s in ssh.live_pubkey_sessions(ctx, since=tx.created - 2)}:
         return False, "This session did not log in with an SSH key. Log in with your key in a NEW terminal and run `sudo bant ssh cf` there.", None
+    if req.get('fingerprint'):
+        from bant.core.sshkeys import session_key
+
+        if sess.user != req.get('user') or sess.started <= tx.created or session_key(ctx, sess) != req['fingerprint']:
+            return False, 'A new session with the required user and key fingerprint is required.', None
     return True, f"verified: {sess.user} from {sess.remote_ip} via port {sess.local_port} (this session)", sess
 
 

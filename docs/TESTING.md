@@ -77,3 +77,26 @@ console access. Record results in the release notes before tagging anything stab
 **Lifecycle**
 - [ ] `backup`/`restore` round trip; `repair`; `uninstall` leaves SSH on its new port, Fail2ban active, only Bant rules removed
 - [ ] `emergency-recovery.sh rollback|restore-ssh|open-port` from the provider console
+
+
+## SSH key candidate tests
+
+`pytest tests/integration/test_ssh_keys_e2e.py -q` starts a real isolated loopback sshd on an ephemeral port,
+uses a real controlling PTY for generation/passphrases/private output, extracts the public key with native
+ssh-keygen, and authenticates real ssh clients for encrypted/plain Ed25519 and RSA 4096. It reloads only that test
+daemon, verifies effective password-off settings and successful subsequent key login, rejects passwords/wrong keys,
+and checks cleanup and absence of private keys in Bant logs/state/backups. Known host keys are pinned.
+
+On normal CI hosts StrictModes stays enabled. On the managed cloud machine `/` is mapped to UID 65534, so this
+loopback-only fixture disables StrictModes there; product code never does. File permissions, UID/GID and unsafe
+paths are checked separately by the key-management tests. CI runs native-root StrictModes coverage in all four
+supported distribution containers. Root fixture authentication uses PAM to respect the runner's account policy.
+
+`tests/unit/test_sshkeys.py` covers invalid keys, symlinks/hardlinks, duplicate comments, preserved contents,
+preview/noninteractive refusal, last-key safeguards, new-session/user/fingerprint confirmation and rollback. These
+use fake process/service facts and must not be reported as real VPS or live systemd validation.
+
+Before stable release, on a disposable VPS for each supported OS: run the seven menu actions as root and a sudo
+user, copy/import each private format, connect externally with it, verify key-only mode, confirm from another new
+connection and exercise no-confirm/disconnect/reboot rollback. Keep the provider console available. Review the
+original acceptance checklist above as well.

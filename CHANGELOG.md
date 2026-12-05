@@ -4,6 +4,29 @@ All notable changes to Bant are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0-rc.1] - 2026-12-05 (release candidate)
+
+### Added
+- Seven-action SSH key management menu and CLI: Ed25519/RSA 4096 generation, public import/list/remove/status,
+  and a safe key-only authentication switch, in English, Simplified Chinese and Traditional Chinese.
+- Complete once-only raw OpenSSH private-key output; tmpfs-only private files, native interactive passphrase
+  prompts, pair verification, cleanup on ordinary session termination and no private data in JSON/state/logs/backups.
+- Descriptor-anchored, locked, atomic public-key updates, fingerprint deduplication, real passwd ownership,
+  custom home-relative AuthorizedKeysFile support and conservative last-key/removal checks.
+- Key-only transactions require two fresh server-verified key sessions (before and after the change), and bind
+  confirmation to the same user/fingerprint with the existing persistent ten-minute rollback mechanism.
+- Real sshd/client/PTY tests for encrypted and unencrypted Ed25519/RSA keys, wrong-key rejection, actual
+  password-off policy and log/temporary-key checks. CI matrix covers Debian 12/13 and Ubuntu 22.04/24.04.
+
+### Fixed
+- Debian 13's additional jail-level journalmatch no longer narrows Bant's compatibility filter when Bant owns
+  that setting; administrator-defined overrides remain preserved.
+- Authentication-change verification hooks now execute before SSH reload and Ctrl+C restores the prior policy.
+
+### Limitations
+- Candidate only: no external disposable-VPS acceptance is claimed. Live systemd/disconnect/reboot tests remain.
+- External key stores and authentication/AuthorizedKeys Match cases that cannot be proven safe require manual review.
+
 ## [0.1.3] - 2026-11-01 (pre-release)
 
 Interaction redesign: one output stream, one prompt rule, a short SSH confirmation, three languages.

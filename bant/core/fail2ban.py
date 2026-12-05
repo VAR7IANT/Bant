@@ -27,7 +27,7 @@ from bant.utils.fsutil import MANAGED_HEADER, read_text
 from bant.utils.validation import parse_duration, parse_int_range, parse_ip
 
 JAIL = "sshd"
-MANAGED_KEYS = ("enabled", "port", "maxretry", "findtime", "bantime", "backend", "banaction", "filter", "logpath", "ignoreip")
+MANAGED_KEYS = ("enabled", "port", "maxretry", "findtime", "bantime", "backend", "banaction", "filter", "logpath", "ignoreip", "journalmatch")
 STOCK = {"maxretry": "5", "findtime": "10m", "bantime": "10m"}
 # Config files shipped by distribution packages that carry no administrator intent.
 DISTRO_FILES = {"jail.conf", "defaults-debian.conf", "paths-common.conf", "paths-debian.conf"}
@@ -338,6 +338,10 @@ def bant_wanted(ctx: Context, ports: list[int], owned: dict[str, tuple[Path, str
         wanted["logpath"] = src["logpath"]
     if sshd_has_split_binary(ctx) or src["backend"] == "systemd":
         wanted["filter"] = "bant-sshd"
+        if src["backend"] == "systemd":
+            # Debian 13 adds a jail-level match. Keep the compatibility filter's full match,
+            # rather than intersecting it with a second, narrower distro default.
+            wanted["journalmatch"] = ""
     fw = firewall.detect(ctx)
     repl = choose_banaction(ctx, cur.get("banaction", ""), fw) if cur.get("banaction") is not None else None
     if repl:
