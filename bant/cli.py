@@ -25,6 +25,7 @@ from bant.core import (
     security_audit,
     setup,
     ssh,
+    sshkeys,
     status,
     uninstall,
     updater,
@@ -165,6 +166,26 @@ def build_parser() -> argparse.ArgumentParser:
     sadd("rollback", "undo a pending SSH change now", cmd_ssh_rollback)
     sp = sadd("extend", "extend the rollback deadline", cmd_ssh_extend)
     sp.add_argument("minutes", nargs="?", type=int, default=10)
+
+    key_p = sadd("key", "SSH key management", cmd_ssh_key_menu)
+    key_sub = key_p.add_subparsers(dest="key_cmd", metavar="<action>")
+    for action, handler in (("generate", cmd_ssh_key_generate), ("import", cmd_ssh_key_import),
+                            ("list", cmd_ssh_key_list), ("remove", cmd_ssh_key_remove), ("status", cmd_ssh_key_status)):
+        kp = key_sub.add_parser(action, parents=[common], help=tr("SSH key management"))
+        kp.set_defaults(handler=handler)
+        kp.add_argument("--user")
+        if action == "generate":
+            kp.add_argument("--type", choices=["ed25519", "rsa"], dest="algorithm")
+            kp.add_argument("--bits", type=int, default=4096)
+            kp.add_argument("--comment")
+            kp.add_argument("--no-passphrase", action="store_true")
+        elif action == "import":
+            kp.add_argument("--file", help="public key file, or - for stdin")
+        elif action == "remove":
+            kp.add_argument("fingerprint", nargs="?")
+    kp = sadd("key-only", "Switch safely to key-only login", cmd_ssh_key_only)
+    kp.add_argument("--user")
+    kp.add_argument("--allow-root-key-login", action="store_true", default=None)
 
     # fail2ban
     f_p = add("fail2ban", "Fail2ban protection (default: status)", cmd_f2b_status)
@@ -383,6 +404,86 @@ def cmd_logs(args, ctx, ui) -> int:
         lines = logs.read_lines(ctx, args.source, args.lines, args.grep)
         emit(args, ui, lines, lambda: [ui.text(" " + ln, raw=True) for ln in lines] or ui.info("  (no entries)"))
     return EX_OK
+
+
+def cmd_ssh_key_menu(args, ctx, ui):
+    from bant.tui import keymenu
+
+    if getattr(args, "json", False) or not ui.interactive:
+        raise OperationFailed("Use ssh key list or ssh key status outside an interactive terminal.")
+    keymenu.menu(ctx, ui)
+    return EX_OK
+
+
+def cmd_ssh_key_generate(args, ctx, ui):
+    from bant.tui import keymenu
+
+    if getattr(args, "json", False) and not ctx.dry_run:
+        raise OperationFailed("Private key generation is unavailable in JSON mode.")
+    result = keymenu.generate(ctx, ui, name=args.user, algorithm=args.algorithm, bits=args.bits,
+                              comment=args.comment, encrypted=False if args.no_passphrase else None)
+    if ctx.dry_run:
+        emit(args, ui, result, lambda: ui.info('No key files changed.'))
+    return EX_OK
+
+
+def cmd_ssh_key_import(args, ctx, ui):
+    public = None
+    if args.file:
+        try:
+            if args.file == "-":
+                public = sys.stdin.read(32769)
+            else:
+                with open(args.file) as f:
+                    public = f.read(32769)
+        except OSError:
+            raise OperationFailed("Cannot read the public key file.") from None
+    if public is None:
+        public = ui.ask_required("Paste one OpenSSH public key")
+    result = sshkeys.mutate(ctx, sshkeys.target_user(ctx, args.user), public=public.strip())
+    emit(args, ui, result, lambda: ui.success('Public key installed (existing keys preserved).') if result.get('changed') else ui.info('No key files changed.'))
+    return EX_OK
+
+
+def cmd_ssh_key_list(args, ctx, ui):
+    from bant.tui.keymenu import show_keys
+
+    user = sshkeys.target_user(ctx, args.user)
+    emit(args, ui, sshkeys.list_keys(ctx, user), lambda: show_keys(ctx, ui, user))
+    return EX_OK
+
+
+def cmd_ssh_key_remove(args, ctx, ui):
+    from bant.tui import keymenu
+
+    if not ui.interactive and not ctx.dry_run:
+        raise OperationFailed("Key removal requires an interactive terminal.")
+    if ctx.dry_run:
+        result = sshkeys.mutate(ctx, sshkeys.target_user(ctx, args.user), fingerprint=args.fingerprint)
+    else:
+        if getattr(args, 'json', False):
+            raise OperationFailed('Key removal requires an interactive terminal.')
+        result = keymenu.remove_key(ctx, ui, args.user, args.fingerprint)
+    emit(args, ui, result, lambda: ui.info('No key files changed.') if ctx.dry_run else None)
+    return EX_OK
+
+
+def cmd_ssh_key_status(args, ctx, ui):
+    data = sshkeys.key_status(ctx, sshkeys.target_user(ctx, args.user))
+    emit(args, ui, data, lambda: (ui.kv([('Login user', data['user'], None),
+          ('Current session key', data['current_session_fingerprint'] or 'unknown', None)]),
+          render_ssh(ui, ssh.status(ctx), migration.describe_pending(ctx))))
+    return EX_OK
+
+
+def cmd_ssh_key_only(args, ctx, ui):
+    from bant.tui import keymenu
+
+    if getattr(args, "json", False) or not ui.interactive:
+        result = sshkeys.key_only(ctx, sshkeys.target_user(ctx, args.user), allow_root=bool(args.allow_root_key_login))
+    else:
+        result = keymenu.key_only(ctx, ui, args.user, args.allow_root_key_login)
+    return _report_change(args, ctx, ui, result)
 
 
 def cmd_ssh_status(args, ctx, ui) -> int:

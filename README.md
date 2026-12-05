@@ -4,7 +4,7 @@
 verifies Fail2ban, manages firewall allowances and IP blocks without disturbing your existing
 workloads, audits the server, and gives you one interactive command - `bant` - to manage it all.
 
-> **Status: pre-release (v0.1.x).** The code is covered by automated unit and integration tests, and
+> **Status: release candidate (v0.2.0-rc.1).** The code is covered by automated unit and integration tests, and
 > the real `sshd` and `fail2ban-client` binaries validate the configuration Bant generates. It has
 > **not yet been acceptance-tested on a disposable VPS over a real network.** Read
 > [`docs/TESTING.md`](docs/TESTING.md) before trusting it with a production server, and always keep
@@ -110,6 +110,36 @@ Traditional Chinese. `--json` output is always English.
 
 Full reference: [`docs/CLI.md`](docs/CLI.md). Every command supports `--help`; most support
 `--json`; changes support `--dry-run`.
+
+## SSH key management (0.2.0 candidate)
+
+`sudo bant ssh key` opens the seven-action in-place key menu under **SSH management → SSH key management**.
+Generate Ed25519 (default) or RSA 4096, import/list/remove public keys, check login evidence, inspect authentication,
+and start a rollback-protected switch to key-only login. English, 简体中文 and 繁體中文 are supported.
+
+```bash
+sudo bant ssh key generate --user root                  # interactive; OpenSSH prompts for protection password
+sudo bant ssh key generate --type rsa --bits 4096
+sudo bant ssh key import --user alice --file alice.pub
+sudo bant ssh key list --user alice
+sudo bant ssh key status --user alice
+sudo bant ssh key remove --user alice SHA256:...
+sudo bant ssh key generate --dry-run --json
+```
+
+**Private keys are displayed once, directly in the terminal.** Stop terminal recording first. Copy the entire
+OpenSSH BEGIN/END block and save it securely on your computer. The temporary server key lives in tmpfs and is
+removed on completion; no private key goes into JSON, audit logs, Bant state or backups. Generation refuses pipes
+and JSON. Passwords are entered directly into `ssh-keygen`, never supplied in arguments or environment variables.
+Unencrypted keys are available with an explicit choice or `--no-passphrase`; anyone who obtains one can use it.
+
+Bant never disables passwords just because it generated a key. Save it, establish a **new external key-authenticated
+SSH connection**, and from that connection run `sudo bant ssh key-only` (`--allow-root-key-login` explicitly permits
+root keys when needed). This starts a ten-minute persistent rollback transaction. Open **another** new connection
+with the same key/user and run `sudo bant ssh cf`. Failure or no confirmation restores the old configuration.
+
+See [SSH key commands](docs/CLI.md#ssh-keys) and [key safety and limitations](docs/SECURITY.md#ssh-key-management).
+A disposable-VPS acceptance run remains required before treating this candidate as production-ready.
 
 ## What Bant will and will not do
 

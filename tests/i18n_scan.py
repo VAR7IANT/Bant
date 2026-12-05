@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ["bant/cli.py", "bant/presenters.py", "bant/ui.py", "bant/tui/app.py", "bant/tui/dashboard.py", "bant/tui/menus.py",
+MODULES = ["bant/cli.py", "bant/presenters.py", "bant/ui.py", "bant/tui/app.py", "bant/tui/dashboard.py", "bant/tui/menus.py", "bant/tui/keymenu.py",
            "bant/config.py", "bant/context.py", "bant/platform.py", "bant/ports.py"] + \
           [f"bant/core/{p.name}" for p in sorted((ROOT / "bant/core").glob("*.py")) if p.name != "__init__.py"] + \
           ["bant/utils/fsutil.py", "bant/utils/validation.py", "bant/utils/tomlio.py"]

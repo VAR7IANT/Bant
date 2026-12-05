@@ -60,8 +60,47 @@ jobs:
           sudo mkdir -p /run/sshd
       - run: pip install -e ".[dev]"
       - name: Integration tests (sudo only so sshd can read its own throwaway host key)
-        run: sudo -E env "PATH=$PATH" python -m pytest tests/integration tests/system -q
+        run: |
+          set +e
+          sudo -E env "PATH=$PATH" python -m pytest tests/integration tests/system -q --tb=short --junitxml=/tmp/bant-results.xml
+          result=$?
+          python scripts/ci-test-report.py /tmp/bant-results.xml
+          exit "$result"
       - name: Installer smoke test (DESTDIR, no system changes)
         run: |
           DESTDIR="$RUNNER_TEMP/dest" bash install.sh --yes
           python3 -I -c "import sys; sys.path.insert(0, '$RUNNER_TEMP/dest/opt/bant/lib'); from bant.cli import main; sys.exit(main())" version
+
+  ssh-keys-distros:
+    name: SSH keys / ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian:12, debian:13, ubuntu:22.04, ubuntu:24.04]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install isolated test prerequisites
+        run: |
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+          chmod +x /usr/sbin/policy-rc.d
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ca-certificates python3 python3-venv openssh-server openssh-client fail2ban shellcheck iproute2 python3-systemd
+          mkdir -p /run/sshd
+      - uses: actions/checkout@v4
+      - name: Install development dependencies
+        run: |
+          python3 -m venv /opt/bant-test-venv
+          /opt/bant-test-venv/bin/pip install -e '.[dev]'
+      - name: Validate keys, real SSH logins and regression suites
+        env:
+          BANT_LANG: en
+        run: |
+          unset NO_COLOR
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          /opt/bant-test-venv/bin/ruff check bant tests
+          set +e
+          /opt/bant-test-venv/bin/python -m pytest tests -q --tb=short --junitxml=/tmp/bant-results.xml
+          result=$?
+          /opt/bant-test-venv/bin/python scripts/ci-test-report.py /tmp/bant-results.xml
+          exit "$result"

@@ -170,15 +170,15 @@ def authorized_key_count(ctx: Context, user: str) -> int:
     return sum(1 for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
 
 
-def recent_accepted_logins(ctx: Context) -> list[tuple[str, str, str, int]]:
+def accepted_login_text(ctx: Context, since: float | None = None) -> str:
     """(method, user, ip, port) for recent successful SSH logins from the journal or auth.log."""
     text = ""
-    res = ctx.run(["journalctl", "--no-pager", "-q", "-o", "cat", "--since", "-3d", "-g", "Accepted ",
+    res = ctx.run(["journalctl", "--no-pager", "-q", "-o", "cat", "--since", f"@{since:.3f}" if since is not None else "-3d", "-g", "Accepted ",
                    "_SYSTEMD_UNIT=ssh.service", "+", "_SYSTEMD_UNIT=sshd.service", "+", "_COMM=sshd", "+", "_COMM=sshd-session"],
                   timeout=30)
     if res.ok and res.stdout.strip():
         text = res.stdout
-    else:
+    elif since is None:
         log = ctx.paths.auth_log
         try:
             with open(log, "rb") as fh:
@@ -187,7 +187,12 @@ def recent_accepted_logins(ctx: Context) -> list[tuple[str, str, str, int]]:
                 text = fh.read().decode("utf-8", "replace")
         except OSError:
             text = ""
-    return [(m.group(1), m.group(2), m.group(3), int(m.group(4))) for m in ACCEPTED_RE.finditer(text)]
+    return text
+
+
+def recent_accepted_logins(ctx: Context) -> list[tuple[str, str, str, int]]:
+    return [(m.group(1), m.group(2), m.group(3), int(m.group(4)))
+            for m in ACCEPTED_RE.finditer(accepted_login_text(ctx))]
 
 
 def live_pubkey_sessions(ctx: Context, since: float | None = None) -> list[netinfo.SshSession]:
@@ -306,7 +311,7 @@ def reload_ssh(ctx: Context, st: SshStatus) -> None:
         raise OperationFailed(f"systemctl reload {unit} failed: {res.output}")
 
 
-def change_options(ctx: Context, changes: dict[str, str | None], *, label: str, verify_fn=None) -> dict[str, Any]:
+def change_options(ctx: Context, changes: dict[str, str | None], *, label: str, verify_fn=None, require: dict | None = None, rollback_minutes: int | None = None) -> dict[str, Any]:
     """Apply SSH directives through Bant's drop-in, validate, reload and verify the *effective* result.
 
     Risky changes open a rollback transaction and return {'pending': tx} - they become permanent only
@@ -333,7 +338,7 @@ def change_options(ctx: Context, changes: dict[str, str | None], *, label: str, 
         new_options = {k: v for k, v in {**options, **changes}.items() if v is not None}
         if new_options == options and ctx.paths.ssh_dropin.exists():
             return {"changed": False, "message": f"{label}: already configured"}
-        risky = any(_is_risky(kw, v, eff) for kw, v in changes.items())
+        risky = require is not None or any(_is_risky(kw, v, eff) for kw, v in changes.items())
         content = sshconf.render_dropin(ports, new_options)
         if ctx.dry_run:
             ctx.planned.append(f"write {ctx.paths.ssh_dropin}")
@@ -345,15 +350,17 @@ def change_options(ctx: Context, changes: dict[str, str | None], *, label: str, 
         original = ctx.paths.ssh_dropin.read_bytes() if ctx.paths.ssh_dropin.exists() else None
         try:
             if risky:
-                tx = txm.begin("ssh-auth", ctx.config.rollback_minutes,
+                tx = txm.begin("ssh-auth", rollback_minutes or ctx.config.rollback_minutes,
                                {"changes": changes, "require": {"method": "publickey" if changes.get("PasswordAuthentication") == "no" else None,
-                                                                "min_started": ctx.clock()}})
+                                                                "min_started": ctx.clock(), **(require or {})}})
                 txm.backup_file(tx, ctx.paths.ssh_dropin)
                 txm.add_post(tx, ["systemctl", "reload", st.service_unit or "ssh.service"])
             ctx.write_file(ctx.paths.ssh_dropin, content, 0o644)
             ok, msg = sshconf.validate(ctx)
             if not ok:
                 raise OperationFailed(f"sshd rejected the new configuration: {msg}")
+            if verify_fn:
+                verify_fn()
             reload_ssh(ctx, st)
             new_eff = sshconf.effective(ctx)
             bad = _effective_matches(ctx, changes, new_eff)
@@ -362,7 +369,7 @@ def change_options(ctx: Context, changes: dict[str, str | None], *, label: str, 
                 raise OperationFailed(f"The change did not take effect ({'; '.join(bad)}): {_shadow_report(ctx, kw)}")
             if not ctx.banner_probe("127.0.0.1", (st.active_ports or [22])[0]):
                 raise OperationFailed("sshd does not answer on its port after reload.")
-        except Exception as exc:
+        except (Exception, KeyboardInterrupt) as exc:
             if tx is not None:
                 txm.rollback(tx, str(exc))
             else:

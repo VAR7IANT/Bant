@@ -134,3 +134,45 @@ sudo bant fail2ban set bantime 1d
 sudo bant firewall block 203.0.113.0/24 --duration 7d --reason "scanner"
 bant audit --fail-on high; echo $?        # CI-style gate
 ```
+
+
+## SSH keys
+
+The `bant ssh key` menu and SSH management entry 4 share the following commands. Existing `bant ssh password`,
+`root`, `set`, `cf`, `confirm`, port migrations and rollback commands retain their existing forms.
+
+| Command | Behavior |
+| --- | --- |
+| `bant ssh key` | Seven-action interactive menu; Enter returns |
+| `bant ssh key generate [--user USER] [--type ed25519\|rsa] [--bits 4096] [--comment TEXT] [--no-passphrase]` | Generate, verify, append the public key, display complete private key once, clean temporary files |
+| `bant ssh key import [--user USER] [--file FILE]` | Import one OpenSSH public key; `--file -` reads stdin; no file prompts for a pasted key |
+| `bant ssh key list [--user USER]` | Fingerprint, algorithm, comment and authorized file |
+| `bant ssh key remove [--user USER] [FINGERPRINT]` | Show selection, require explicit interactive approval and a verified remaining-key login |
+| `bant ssh key status [--user USER]` | Authorized keys, current-session fingerprint evidence and effective authentication settings |
+| `bant ssh key-only [--user USER] [--allow-root-key-login]` | Verify the current installed-key session, change authentication with automatic ten-minute rollback |
+
+All mutations support `--dry-run` without generating secrets or modifying files. Noninteractive generation is
+refused. `--json` is available for list/status/import and previews; actual generation is never available in JSON,
+and removal requires a human terminal confirmation even with `--yes`.
+
+The default user comes from the current SSH process ancestry. From a console it is the real process UID, not
+`$USER`/`$SUDO_USER`. Specify `--user` explicitly from a console if needed. Enter defaults to Ed25519; RSA is fixed
+to 4096 bits. Comments default to Bant + hostname + date. Protection passphrases are typed into OpenSSH itself,
+including a further prompt to verify the generated private key. An empty password in encrypted mode aborts.
+
+For key-only login, first save the key locally and connect with it. Run `sudo bant ssh key-only` in that new
+connection. The temporary policy sets PasswordAuthentication/KbdInteractiveAuthentication/PermitEmptyPasswords
+to `no` and PubkeyAuthentication to `yes`. An explicit root allowance sets PermitRootLogin to `prohibit-password`.
+Connect again with the same key and user after the change and run `sudo bant ssh cf`. Old connections, password
+authentication, a different fingerprint/user, local loopback connections and expired transactions do not confirm it.
+The existing `bant ssh rollback` aborts immediately.
+
+Custom key files beneath the passwd home, multiple files, `%h`/`%u`/`%U` and Include files are inspected via
+`sshd -T -C`. External stores, unsupported tokens and connection-dependent AuthorizedKeys Match settings require
+manual management. Authentication Match overrides require manual review before the new key-only command can run.
+Bant refuses deleting the last unrestricted key, and requires a live login using an unrestricted key retained in
+the same file. Certificates/options-based or external authentication may need manual administration.
+
+The private block is raw OpenSSH text with real newlines. Import it in a current Termius/FinalShell/Xshell/
+MobaXterm/OpenSSH client. For old clients, convert a local copy with PuTTYgen. RSA PEM conversion is
+`ssh-keygen -p -m PEM -f <local-key>`; Ed25519 has no old PEM equivalent. Never upload a key for conversion.

@@ -277,9 +277,11 @@ def ssh_advanced(ctx: Context, ui: UI) -> None:
 
 
 def ssh_menu(ctx: Context, ui: UI) -> None:
+    from bant.tui.keymenu import menu as key_menu
+
     submenu(ctx, ui, "SSH MANAGEMENT", [
         ("1", "View status", ssh_view), ("2", "Change SSH port", ssh_port), ("3", "Password login on/off", ssh_password),
-        ("4", "Public key status", ssh_keys), ("5", "Root login policy", ssh_root),
+        ("4", "SSH key management", key_menu), ("5", "Root login policy", ssh_root),
         ("6", "Confirm pending change", ssh_confirm), ("7", "Roll back pending change", ssh_rollback),
         ("8", "Advanced", ssh_advanced),
     ], render=lambda: render_ssh(ui, ssh.status(ctx), migration.describe_pending(ctx)))
