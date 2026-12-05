@@ -88,7 +88,7 @@ def terminal(argv, replies=(), timeout=90):
 @pytest.fixture
 def server():
     # sshd StrictModes rejects /tmp ancestors. Select a private directory below a secure home/workspace.
-    base = Path('/workspace') if Path('/workspace').is_dir() else Path.home()
+    base = Path('/opt') if os.geteuid() == 0 else (Path('/workspace') if Path('/workspace').is_dir() else Path.home())
     with tempfile.TemporaryDirectory(prefix='bant-e2e-', dir=base) as directory:
         root = Path(directory)
         root.chmod(0o700)
@@ -155,7 +155,9 @@ def test_generated_private_output_authenticates_real_sshd(server, algorithm, enc
                     (b'Enter passphrase', b'bant-test-only')]
     replies += [(b'Key-only login choice', b'2')]
     code, output = terminal([sys.executable, '-c', script], replies)
-    assert code == 0, 'Generation failed (terminal content intentionally withheld)'
+    diagnostic = '\n'.join(line for line in output.decode(errors='replace').splitlines()
+                           if line.startswith(('bant.errors.', 'PermissionError:', 'FileNotFoundError:', 'ModuleNotFoundError:')))
+    assert code == 0, 'Generation failed: ' + diagnostic
     match = re.search(rb'(?m)^-----BEGIN OPENSSH PRIVATE KEY-----\n(?:[A-Za-z0-9+/=]+\n)+-----END OPENSSH PRIVATE KEY-----\n', output)
     assert match is not None, 'Full raw OpenSSH private key block missing'
     assert set(Path('/dev/shm').glob('bant-key-*')) == before

@@ -97,6 +97,7 @@ jobs:
           BANT_LANG: en
         run: |
           unset NO_COLOR
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           /opt/bant-test-venv/bin/ruff check bant tests
           set +e
           /opt/bant-test-venv/bin/python -m pytest tests -q --tb=short --junitxml=/tmp/bant-results.xml
