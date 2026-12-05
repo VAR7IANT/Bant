@@ -117,7 +117,7 @@ def server():
         try:
             for _ in range(60):
                 if proc.poll() is not None:
-                    raise AssertionError('Isolated sshd failed to start')
+                    raise AssertionError('Isolated sshd failed to start: ' + (root / 'sshd.log').read_text())
                 try:
                     with socket.create_connection(('127.0.0.1', port), timeout=.2):
                         break
